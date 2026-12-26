@@ -7199,3 +7199,37 @@ fn a_main_send_and_a_named_send_keep_their_samples_across_live_edits() {
         }
     }
 }
+
+#[test]
+fn named_outputs_report_take_latency_to_the_record_stamp() {
+    use soundcraft_model::{ChannelFormat, OutputPath, Route};
+    for (pdc, by_send) in [(false, false), (true, false), (true, true)] {
+        let (mut st, tx) = audio_output_state_with(ChannelFormat::Stereo, vec![vec![0.125; 4800]; 2], |s| {
+            s.edit.delay_compensation = pdc;
+            s.outputs.push(OutputPath { name: "Music".into(), first_channel: 2, format: ChannelFormat::Stereo });
+            let mixer = &mut s.tracks[0].mixer;
+            let music = Route::Hardware("Music".into());
+            if by_send {
+                mixer.output = Route::None;
+                let mut send = soundcraft_model::SendSlot::new(music);
+                send.level_db = 0.;
+                mixer.sends[0] = Some(send);
+            } else {
+                mixer.output = music;
+            }
+            let id = s.tracks[0].id;
+            maximizers(s, id, 2);
+        });
+        st.set_hardware_channels(4);
+        let mut side = Side::new(48_000., channel().1);
+        assert!(side.publish_session(&tx, Arc::clone(&st.session), &StateGenerations::new(), None));
+        st.shared.heard.begin_record();
+        tx.send(Cmd::Recording(true, 0)).unwrap();
+        tx.send(Cmd::Play { from: 0, end: None, looped: None }).unwrap();
+        st.callback_at = Some(std::time::Instant::now());
+        let mut out = vec![0.; 4 * BLOCK];
+        st.fill(&mut out, 4);
+        assert!(out.as_chunks::<4>().0.iter().any(|frame| frame[2].abs() > 0.01));
+        assert_eq!(st.shared.heard.take_start_compensation(0., 48_000.), if pdc { 2 * MAXIMIZER } else { 0 }, "pdc {pdc}, send {by_send}");
+    }
+}

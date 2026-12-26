@@ -7889,3 +7889,26 @@ fn stems_on_outputs_of_their_own_stay_together() {
         assert_eq!(at, [vec![1240], vec![1240], vec![1240]], "late plugin on a folder: {on_a_folder}");
     }
 }
+
+#[test]
+fn named_outputs_report_take_latency_with_or_without_a_main_track() {
+    for on_main in [true, false] {
+        let mut s = Session::default();
+        for (name, first_channel) in [("Music", 2), ("Effects", 4)] {
+            s.outputs.push(soundcraft_model::OutputPath { name: name.into(), first_channel, format: ChannelFormat::Stereo });
+        }
+        let first = if on_main { Route::Main } else { Route::Hardware("Music".into()) };
+        impulse_tracks(&mut s, 4096, 913, vec![first, Route::Hardware("Effects".into())]);
+        s.tracks[0].mixer.inserts[0] = Some(lookahead());
+        let mut mix = MixEngine::new(48_000.0, 512);
+        mix.set_hardware_channels(6);
+        let mut out = vec![vec![0.0; 512]; 2];
+        let mut effects = Vec::new();
+        for pos in (0..4096).step_by(512) {
+            mix.clear_hardware_output(512);
+            mix.render(&s, pos, 512, &mut out);
+            effects.extend_from_slice(&mix.hardware_output()[4][..512]);
+        }
+        assert_eq!((impulse_at(&effects), mix.latency), (vec![1240], 240), "track on Main: {on_main}");
+    }
+}

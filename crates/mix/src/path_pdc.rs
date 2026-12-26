@@ -199,6 +199,7 @@ pub struct PreparedPathPdc {
     arrivals: Vec<usize>,
     /// When each bus has to be ready for its earliest reader.
     deadlines: Vec<usize>,
+    feeds_main: bool,
     device_channels: usize,
     output_spans: Vec<(usize, usize, usize)>,
     nodes: Vec<Node>,
@@ -321,6 +322,7 @@ impl PreparedPathPdc {
         let edge_indices = edge_meta.iter().enumerate().map(|(i, (k, _, _, _))| ((k.track, k.slot), i)).collect();
         let histories = edge_meta.iter().enumerate().map(|(i, (k, _, _, _))| (k.clone(), i)).collect();
         let mut spare = retired.into_iter().flat_map(|p| p.edges);
+        let feeds_main = edge_meta.iter().any(|(_, dest, _, _)| *dest == 0);
         let edges = edge_meta
             .into_iter()
             .map(|(key, dest, src, ch)| {
@@ -346,6 +348,7 @@ impl PreparedPathPdc {
             buses,
             deadlines: vec![0; s.busses.len() + 1],
             arrivals: vec![0; s.busses.len() + s.outputs.len().max(1)],
+            feeds_main,
             device_channels: 0,
             output_spans: Vec::with_capacity(s.outputs.len()),
 
@@ -442,6 +445,14 @@ impl PreparedPathPdc {
         });
         if self.arrivals.iter().any(|&n| n > super::strip::MAX_LATENCY) {
             return false;
+        }
+        // Take placement uses Main's clock even when only named outputs play.
+        // Read the fitted paths after overlap alignment so this cannot add
+        // a delay to the audio or count an output the device cannot play.
+        if !self.feeds_main {
+            for &(_, _, dest) in &self.output_spans {
+                self.arrivals[0] = self.arrivals[0].max(self.arrivals[dest]);
+            }
         }
         self.arrivals[0] -= master;
         self.main = self.arrivals[0];

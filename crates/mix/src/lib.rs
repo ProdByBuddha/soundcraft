@@ -244,7 +244,8 @@ pub struct MixEngine {
     /// Whether the solo mutes each track of the session in this block.
     solo_muted: Vec<bool>,
     /// Current total compensation delay (samples) of the main mix: the slowest track and aux
-    /// returns, and the master faders' inserts.
+    /// returns, and the master faders' inserts. With no Main route, take placement
+    /// also accounts for the latest named output on the device.
     pub latency: usize,
     /// Delay already applied to audio written onto busses: the slowest track insert.
     /// A bus render drops this so the bus lines up with the timeline. The extra delay
